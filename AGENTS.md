@@ -99,6 +99,7 @@ src/
               validated, export/import
   currency.rs Currency/Rates types plus shared decimal parsing/formatting
   data.rs     personal DATA store: private dir, directory-tree export/import
+              (export refuses existing targets; import keeps a backup sibling)
   datetime_picker.rs reusable calendar/time popovers (month math, overlay)
   modal.rs    app-wide confirmation dialog: full-window dim + centered panel
   appeal/
@@ -211,11 +212,14 @@ scripts/      install-desktop-entry.sh (KRunner launcher installer)
 - Every tab's content lives in one shared vertical scroller with a custom
   right-edge scrollbar that only paints when content overflows; it widens on
   hover and is draggable. The sidebar list scrolls independently.
-- Settings panel: config export/import are wired through gpui's portal file
-  pickers (`cx.prompt_for_new_path` / `cx.prompt_for_paths` — Zed's own Linux
-  path, verified against the running xdg-desktop-portal). `data::export/import`
-  exist and are tested but NOT wired to the UI yet — the data buttons show a
-  "not implemented yet" notice.
+- Settings panel: config and data export/import are wired through gpui's
+  portal file pickers (`cx.prompt_for_new_path` / `cx.prompt_for_paths` —
+  Zed's own Linux path, verified against the running xdg-desktop-portal).
+  Config export asks for a file name; data export asks for a new store
+  directory and refuses to write into an existing non-empty path. Data import
+  picks a folder, replaces the live store after moving the previous one to a
+  timestamped `prog-rs-backup-*` sibling, and rebuilds the finances/study
+  views so the imported files show immediately.
 - Window: maximized (restore size 960x600), Escape quits, last window closed
   quits. Font: 0xProto Nerd Font via fontconfig.
 

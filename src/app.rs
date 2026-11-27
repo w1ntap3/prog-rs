@@ -313,9 +313,77 @@ impl AppRoot {
         .detach();
     }
 
-    fn stub_notice(&mut self, cx: &mut Context<Self>) {
-        self.status = Some("data export/import is not implemented yet".to_owned());
-        cx.notify();
+    /// Ask the OS where to put a copy of the private data store, then export
+    /// the whole directory tree there.
+    fn export_data(&mut self, cx: &mut Context<Self>) {
+        use crate::data;
+
+        let prompt = cx.prompt_for_new_path(&paths::data_home(), Some("prog-rs-data"));
+        cx.spawn(async move |this, cx| {
+            let Ok(prompt) = prompt.await else { return };
+            let Ok(Some(path)) = prompt else { return };
+            this.update(cx, |this, cx| {
+                this.status = Some(match data::export(&path) {
+                    Ok(()) => format!("exported data → {}", path.display()),
+                    Err(error) => format!("data export failed: {error:#}"),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Ask the OS for an exported data folder and make it the live store.
+    /// The section views are rebuilt so they show the imported files at once.
+    fn import_data(&mut self, cx: &mut Context<Self>) {
+        use crate::data;
+
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Import prog-rs data".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(prompt) = prompt.await else { return };
+            let path = match prompt {
+                Ok(Some(mut picked)) if !picked.is_empty() => picked.remove(0),
+                Ok(_) => return, // cancelled
+                Err(error) => {
+                    this.update(cx, |this, cx| {
+                        this.status = Some(format!("file picker failed: {error:#}"));
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+            };
+            let (status, imported) = match data::import(&path) {
+                Ok(Some(backup)) => (
+                    format!(
+                        "imported data from {} · previous data kept at {}",
+                        path.display(),
+                        backup.display()
+                    ),
+                    true,
+                ),
+                Ok(None) => (format!("imported data from {}", path.display()), true),
+                Err(error) => (format!("data import failed: {error:#}"), false),
+            };
+            this.update(cx, |this, cx| {
+                if imported {
+                    let rates = this.config.rates;
+                    this.finances = cx.new(move |cx| finances::Finances::new(rates, cx));
+                    this.study = cx.new(study::Study::new);
+                    this.home_slide = 0;
+                }
+                this.status = Some(status);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn brand(&self) -> impl IntoElement {
@@ -592,13 +660,13 @@ impl AppRoot {
                             ))
                             .child(Self::button(
                                 "export data",
-                                false,
-                                cx.listener(|this, _, _, cx| this.stub_notice(cx)),
+                                true,
+                                cx.listener(|this, _, _, cx| this.export_data(cx)),
                             ))
                             .child(Self::button(
                                 "import data",
-                                false,
-                                cx.listener(|this, _, _, cx| this.stub_notice(cx)),
+                                true,
+                                cx.listener(|this, _, _, cx| this.import_data(cx)),
                             )),
                     ),
             )
